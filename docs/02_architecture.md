@@ -1,0 +1,427 @@
+
+# Pre-Visit AI Voice Intake Agent Architecture
+
+## 1. Purpose
+
+The Pre-Visit AI Voice Intake Agent is designed to conduct a structured medical intake conversation before the patient meets the physician. The system collects clinically relevant information through a natural multilingual voice conversation, organizes it into a structured format, performs basic validation and , and generates a physician-ready summary.
+
+The system assists healthcare professionals by reducing repetitive history-taking while ensuring that all diagnosis and treatment decisions remain with the physician.
+
+---
+
+## 2. Architectural Goals
+
+The architecture is designed around the following principles:
+
+* Modular and extensible design
+* Separation of business logic from AI reasoning
+* Low latency conversational experience
+* Low operational cost
+* Support for multilingual conversations (English, Hindi, Hinglish)
+* Human-in-the-loop clinical workflow
+* Transparent and traceable outputs
+* Easy integration with future healthcare modules
+
+---
+
+## 3. Assumptions
+
+* Patient can communicate verbally.
+* Internet connection is available.
+* Speech services are operational.
+* Doctor reviews every generated summary.
+
+---
+
+## 4. Architectural Constraints
+
+The system shall not:
+
+* Diagnose diseases
+* Recommend medications
+* Prescribe treatments
+* Replace physician judgment
+* Store patient data permanently without authorization
+
+The physician remains the final authority for all clinical decisions.
+
+---
+
+## 5. Design Decisions
+
+### Single Source of Truth
+
+All patient information is stored in a single Conversation State object.
+Individual modules do not maintain their own copies of patient data.
+
+Reason:
+Prevents inconsistent patient information across modules.
+
+### LLM Only for Reasoning
+
+The LLM is responsible only for understanding patient responses and deciding the next conversational step.
+
+Validation, business rules, and safety checks are implemented outside the LLM.
+
+Reason:
+Improves reliability, reduces hallucinations, and lowers operational costs.
+
+### Structured Outputs
+
+All extracted information is converted into predefined schemas before being used elsewhere.
+
+Reason:
+Allows downstream systems to operate without re-parsing free-form text.
+
+---
+
+## 6. High-Level System Architecture
+
+```
+                  Patient
+                     │
+             Voice Conversation
+                     │
+                     ▼
+          Speech-to-Text Service
+                     │
+                     ▼
+             Dialogue Manager
+                     │
+        ┌────────────┼┐
+        │            │
+        ▼            ▼
+ Conversation State   Validator
+        │            │
+        └────────────┼
+                     │
+                     ▼
+            Summary Generator
+                     │
+        ┌────────────┴────────────┐
+        ▼                         ▼
+ Doctor Summary           Structured JSON
+
+```
+
+The architecture separates conversational reasoning from validation and business logic to improve maintainability, safety, and reliability.
+
+---
+
+## 7. Core Components
+
+### 7.1 Voice Interface
+
+**Purpose**
+Handles communication between the patient and the conversational system.
+
+**Responsibilities**
+
+* Receive patient speech
+* Convert speech to text
+* Convert AI responses to speech
+* Support streaming communication
+* Support interruptions
+
+**External Services**
+
+* Deepgram (Speech-to-Text)
+* Sarvam AI (Text-to-Speech)
+
+### 7.2 Dialogue Manager
+
+**Purpose**
+Acts as the conversational brain of the system.
+
+**Responsibilities**
+
+* Understand patient responses
+* Determine the next question
+* Maintain natural conversation flow
+* Collect missing medical information
+* Handle topic changes
+* Handle interruptions
+* Generate conversational responses
+
+**Inputs**
+
+* Conversation transcript
+* Conversation state
+
+**Outputs**
+
+* Next system response
+* Updated conversation state
+
+### 7.3 State Manager
+
+**Purpose**
+Maintains the structured representation of all information collected during the consultation.
+
+**Responsibilities**
+
+* Store extracted patient information
+* Track completed and pending fields
+* Maintain conversation context
+* Preserve evidence references
+* Provide a single source of truth for all downstream modules
+
+The State Manager is the central data store used throughout the conversation.
+
+### 7.4 Validator
+
+**Purpose**
+Verify that collected information is complete and internally consistent.
+
+**Responsibilities**
+
+* Detect missing mandatory fields
+* Detect conflicting information
+* Validate structured outputs
+* Detect emergency symptom combinations
+* Estimate extraction confidence
+* Request clarification when required
+
+The validator does not make clinical decisions.
+
+### 7.5 Summary Generator
+
+**Purpose**
+Generate physician-facing outputs after the intake conversation.
+
+**Responsibilities**
+
+* Produce structured intake summary
+* Generate machine-readable JSON
+* Attach confidence scores
+* Preserve evidence traceability
+
+Outputs generated by this module serve as the input for later stages of the healthcare workflow.
+
+---
+
+## 8. System Workflow
+
+The overall workflow consists of the following stages:
+
+1. Patient starts a voice conversation.
+2. Speech is converted into text.
+3. The Dialogue Manager interprets the patient's response.
+4. The State Manager updates structured patient information.
+5. The Validator checks completeness and consistency.
+6. The Dialogue Manager determines the next question.
+7. Steps 2–6 repeat until sufficient information has been collected.
+8. The Summary Generator creates the final physician summary and structured JSON output.
+
+---
+
+## 9. Data Flow
+
+```
+Patient Speech
+      │
+      ▼
+Speech-to-Text
+      │
+      ▼
+Transcript
+      │
+      ▼
+Dialogue Manager
+      │
+      ▼
+Extract structured information
+      |
+      ▼
+   Validator
+      │
+      ▼
+Conversation State
+      │
+      ├
+      │
+      ▼
+Summary Generator
+      │
+      ▼
+Doctor Summary + Structured JSON
+
+```
+
+Each module operates on the structured conversation state instead of directly interacting with one another.
+
+---
+
+## 10. Component Interaction
+
+Patient
+↓
+Voice Interface
+↓
+Dialogue Manager
+↓
+Conversation State
+↓
+Validator
+↓
+Conversation State
+↓
+Summary Generator
+
+---
+
+## 11. Sequence Diagram
+
+Patient
+↓
+"I've had fever."
+↓
+STT
+↓
+Transcript
+↓
+Dialogue Manager
+↓
+Extract
+Symptom = Fever
+↓
+Conversation State
+↓
+Validator
+↓
+Missing:
+Duration
+↓
+Dialogue Manager
+↓
+"When did it start?"
+
+---
+
+## 12. Conversation Lifecycle
+
+New Session
+↓
+Greeting
+↓
+Collect Information
+↓
+Validate
+↓
+Clarify Missing Information
+↓
+Generate Summary
+↓
+Session Complete
+
+---
+
+## 13. State Lifecycle
+
+Empty
+↓
+Patient says:
+"I have fever."
+↓
+Chief Complaint added
+↓
+Patient says:
+"Since yesterday."
+↓
+Duration updated
+↓
+Patient says:
+"I have asthma."
+↓
+Past History updated
+↓
+...
+
+---
+
+## 14. Conversation State
+
+The conversation state represents the current progress of the intake session.
+
+It includes:
+
+* Patient demographics
+* Chief complaint
+* History of present illness
+* Associated symptoms
+* Past medical history
+* Current medications
+* Allergies
+* Family history
+* Lifestyle information
+* Pregnancy status (when applicable)
+* Red flag indicators
+* Confidence scores
+* Evidence references
+
+The conversation state acts as the single source of truth for the entire system.
+
+### 14.1 Session Context
+
+* Active section
+* Previous question
+* Preferred language
+* Conversation status
+* Clarification count
+
+### 14.2 Confidence scores are generated during validation based on
+
+* extraction confidence
+* completeness
+* consistency
+
+### 14.3 Evidence Reference
+
+* source
+* timestamp
+* transcript span
+
+---
+
+## 15. Error Handling
+
+The system should gracefully handle common failures, including:
+
+* Poor speech recognition confidence
+* Network interruptions
+* Invalid LLM responses
+* Missing mandatory patient information
+* Contradictory patient statements
+* Silent or incomplete responses
+* Unexpected topic changes
+
+Whenever possible, the system should recover by requesting clarification rather than terminating the session.
+
+---
+
+## 16. External Dependencies
+
+| Service          | Purpose                        |
+| --------------   | ------------------------------ |
+| Deepgram         | Streaming Speech-to-Text       |
+| Gemini 2.5 Flash | Conversational reasoning       |
+| Sarvam AI        | Text-to-Speech                 |
+
+These services are abstracted behind service interfaces to allow future replacement without affecting the core application.
+
+---
+
+## 17. Future Extensions
+
+The architecture has been designed to support future enhancements without major redesign.
+
+Potential extensions include:
+
+* Ambient AI for live consultation documentation
+* Electronic Medical Record (EMR) generation
+* Shadow diagnosis support
+* HL7 FHIR and ABHA integration
+* Clinical decision support
+* Hospital Information System (HIS) integration
+
+These components are intentionally excluded from the current phase to maintain a focused and modular implementation.
