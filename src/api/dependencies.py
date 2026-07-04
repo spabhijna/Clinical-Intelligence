@@ -56,6 +56,7 @@ def get_dialogue_graph() -> DialogueGraph:
 def get_websocket_manager() -> WebSocketManager:
     """Dependency provider for WebSocketManager with concrete voice pipeline dependencies."""
     from uuid import UUID
+    from ..core.models import ConversationState
     from ..voice.providers.deepgram_stt import DeepgramSTT
     from ..voice.providers.sarvam_tts import SarvamTTS
     from ..voice.pipeline import VoicePipeline
@@ -64,8 +65,14 @@ def get_websocket_manager() -> WebSocketManager:
     store = get_conversation_store()
 
     def pipeline_factory(session_id: UUID, language: str) -> VoicePipeline:
+        # Seed the store so the pipeline can retrieve state during dialogue turns.
+        # The WebSocket manager generates a fresh UUID per connection; without this
+        # store.create() call, pipeline._run_dialogue_turn() finds state=None and
+        # silently skips TTS synthesis.
+        store.create(ConversationState(session_id=session_id))
+
         # Construct fresh, stateless providers for each session
-        stt = DeepgramSTT()
+        stt = DeepgramSTT(language=language)
         tts = SarvamTTS()
         return VoicePipeline(
             stt=stt,

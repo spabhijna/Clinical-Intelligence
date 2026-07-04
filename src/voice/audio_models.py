@@ -138,6 +138,16 @@ class SpeechResponse(BaseModel):
         default=False,
         description="True when this is the last chunk for the current utterance.",
     )
+    transcript: str = Field(
+        default="",
+        description="Recognized patient utterance that triggered this response. "
+        "Set only on the first chunk of each turn; empty for subsequent chunks.",
+    )
+    session_summary: Optional[dict] = Field(
+        default=None,
+        description="Full medical_state dict serialized on the END_SESSION turn. "
+        "Set only on the first chunk of the final farewell response; None otherwise.",
+    )
 
 
 # --- 5. Session State ---

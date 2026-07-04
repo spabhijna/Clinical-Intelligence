@@ -72,33 +72,21 @@ class GenerationEngine:
         self,
         state: ConversationState,
         intent: ActionIntent,
-        field_to_collect: Optional[str] = None,
+        field_to_collect: Optional[str],
+        language: str = "en",
     ) -> Tuple[str, ConversationState]:
-        """Generate a natural spoken response and return the updated state.
-
-        The updated state has ``dialogue_state.current_question`` set to the
-        generated response text, so the graph can persist it.
-
-        Pipeline:
-            1. Render the RESPONSE_GENERATION_PROMPT with current state, intent,
-               and target field.
-            2. Call Gemini to produce a spoken reply.
-            3. Strip any accidental markdown fences or whitespace.
-            4. Validate the response is non-empty; fall back gracefully if not.
-            5. Return (spoken_text, updated_state).
+        """Formulate the next spoken response.
 
         Args:
-            state: The current read-only ConversationState.
-            intent: The routing decision produced by reasoning.py.
-            field_to_collect: The specific field name the agent needs to ask
-                about next (e.g. ``"patient_info.name"``), or ``None`` if the
-                intent does not target a specific field.
+            state: The current conversation state.
+            intent: The action intent determined by the reasoning engine.
+            field_to_collect: The specific field to ask about, if applicable.
+            language: The BCP-47 language code to generate the response in.
 
         Returns:
-            A tuple of (spoken_response_text, state_copy_with_question_updated).
-            The state is never mutated in place.
+            A tuple of (spoken_response, updated_state).
         """
-        spoken_text = await self._call_llm_for_response(state, intent, field_to_collect)
+        spoken_text = await self._call_llm_for_response(state, intent, field_to_collect, language)
 
         # Record the generated question in dialogue state (immutable copy)
         state_copy = state.model_copy(deep=True)
@@ -115,6 +103,7 @@ class GenerationEngine:
         state: ConversationState,
         intent: ActionIntent,
         field_to_collect: Optional[str],
+        language: str,
     ) -> str:
         """Render the response generation prompt with current context.
 
@@ -125,6 +114,7 @@ class GenerationEngine:
             state: The current ConversationState serialised as JSON.
             intent: The ActionIntent routing decision.
             field_to_collect: The target clinical field, or ``None``.
+            language: The BCP-47 language code.
 
         Returns:
             A fully formatted prompt string ready for the LLM.
@@ -132,7 +122,8 @@ class GenerationEngine:
         return RESPONSE_GENERATION_PROMPT.format(
             conversation_state=state.model_dump_json(indent=2),
             action_intent=intent.value,
-            field_to_collect=field_to_collect or "N/A",
+            field_to_collect=field_to_collect or "None",
+            language=language,
         )
 
     async def _call_llm_for_response(
@@ -140,6 +131,7 @@ class GenerationEngine:
         state: ConversationState,
         intent: ActionIntent,
         field_to_collect: Optional[str],
+        language: str,
     ) -> str:
         """Send the generation prompt to the configured LLM and return spoken reply.
 
@@ -163,7 +155,7 @@ class GenerationEngine:
         )
 
         try:
-            prompt = self._render_prompt(state, intent, field_to_collect)
+            prompt = self._render_prompt(state, intent, field_to_collect, language)
 
             raw: str = (
                 await self._llm.generate(

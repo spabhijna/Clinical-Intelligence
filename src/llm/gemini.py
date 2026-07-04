@@ -77,7 +77,7 @@ class GeminiClient(LLMClient):
 
         if response_schema is None:
             # Plain text generation (e.g. response generation)
-            config_kwargs["max_output_tokens"] = 256
+            config_kwargs["max_output_tokens"] = 1024
 
         config = genai_types.GenerateContentConfig(**config_kwargs)
 

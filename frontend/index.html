@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Voice Pipeline Debug Client</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <h1>Voice Pipeline Debug Client</h1>
+
+    <section id="connection-section">
+      <h2>Connection</h2>
+      <div style="margin-bottom: 10px;">
+        <label for="language-select">Language:</label>
+        <select id="language-select">
+          <option value="en">English (en)</option>
+          <option value="hi-IN">Hinglish / Hindi (hi-IN)</option>
+          <option value="kn-IN">Kannada (kn-IN)</option>
+        </select>
+      </div>
+      <div id="status" class="status disconnected">Disconnected</div>
+      <button id="btn-connect">Connect</button>
+      <button id="btn-disconnect" disabled>Disconnect</button>
+    </section>
+
+    <section id="recording-section">
+      <h2>Recording</h2>
+      <button id="btn-start" disabled>Start Recording</button>
+      <button id="btn-stop" disabled>Stop Recording</button>
+    </section>
+
+    <section id="transcript-section">
+      <h2>Transcript</h2>
+      <div id="transcript" class="panel">—</div>
+    </section>
+
+    <section id="summary-section" style="display:none">
+      <h2>Collected Patient Information</h2>
+      <div id="summary" class="panel summary-panel"></div>
+    </section>
+
+    <section id="log-section">
+      <h2>Log</h2>
+      <div id="log" class="panel log-panel"></div>
+      <button id="btn-clear-log">Clear Log</button>
+    </section>
+
+    <script src="app.js?v=2"></script>
+  </body>
+</html>

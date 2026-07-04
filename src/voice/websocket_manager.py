@@ -238,6 +238,9 @@ class WebSocketManager:
 
         Iterates the pipeline's ``receive()`` async generator.  Each
         ``SpeechResponse`` chunk is sent as a binary WebSocket frame.
+        Before the first audio chunk of each turn, a JSON text frame is sent
+        containing the transcript text and sample rate so the client can
+        display the transcript and decode audio at the correct rate.
         The ``is_final`` flag is used to update the session's playback state
         and turn counter.
 
@@ -249,10 +252,14 @@ class WebSocketManager:
             VoicePipelineError: If the pipeline's receive stream encounters
                 an unrecoverable error.
         """
+        import json
+        turn_started = False
+
         async for response in pipeline.receive():
             if response.is_final:
                 session.set_playing(is_playing=False)
                 session.increment_turns()
+                turn_started = False
                 logger.debug(
                     "Turn complete, final audio chunk sent [Session ID: %s].",
                     session.session_id,
@@ -266,6 +273,31 @@ class WebSocketManager:
             )
 
             if response.audio_data:
+                # Before the first audio chunk of a new turn, send a metadata
+                # text frame so the client knows the sample rate and transcript.
+                if not turn_started:
+                    turn_started = True
+                    meta = json.dumps({
+                        "type": "turn_start",
+                        "sample_rate": response.sample_rate,
+                        "transcript": getattr(response, "transcript", ""),
+                    })
+                    try:
+                        await session.websocket.send_text(meta)
+                    except Exception:
+                        pass  # Non-fatal — best-effort metadata
+
+                    # If this turn ends the session, send the collected data summary.
+                    if getattr(response, "session_summary", None):
+                        summary_frame = json.dumps({
+                            "type": "session_summary",
+                            "data": response.session_summary,
+                        })
+                        try:
+                            await session.websocket.send_text(summary_frame)
+                        except Exception:
+                            pass  # Non-fatal
+
                 try:
                     await session.websocket.send_bytes(response.audio_data)
                 except WebSocketDisconnect:

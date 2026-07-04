@@ -18,11 +18,12 @@ Dependencies are injected; the pipeline depends only on protocols and interfaces
 
 import logging
 from datetime import datetime, timezone
-from typing import AsyncIterator
+from typing import AsyncIterator, Optional, Tuple
 from uuid import UUID
 
-from ..core.models import PatientMessage
+from ..core.models import ConversationState, PatientMessage
 from ..engine.graph import DialogueGraph
+from ..engine.reasoning import ActionIntent
 from ..services.conversation_store import ConversationStore
 from .audio_models import (
     AudioChunk,
@@ -176,7 +177,7 @@ class VoicePipeline:
             logger.info("Final transcript received [Session ID: %s].", self._session_id)
 
             logger.info("Dialogue engine invoked [Session ID: %s].", self._session_id)
-            spoken_response = await self._run_dialogue_turn(result)
+            spoken_response, session_ended, final_state = await self._run_dialogue_turn(result)
             if not spoken_response:
                 logger.warning(
                     "Dialogue engine returned an empty response [Session ID: %s]. "
@@ -185,7 +186,20 @@ class VoicePipeline:
                 )
                 continue
 
+            first_chunk = True
             async for chunk in self._synthesize(spoken_response):
+                # Tag the first chunk of each turn with the recognized transcript
+                # text so the WebSocket manager can relay it to the browser.
+                updates: dict = {"transcript": result.transcript}
+                if first_chunk:
+                    if session_ended and final_state is not None:
+                        # Serialize the full medical state so the browser can
+                        # display a collected-data summary at the end of intake.
+                        updates["session_summary"] = final_state.medical_state.model_dump(
+                            mode="json"
+                        )
+                    chunk = chunk.model_copy(update=updates)
+                    first_chunk = False
                 logger.info(
                     "Audio returned from TTS [Session ID: %s].", self._session_id
                 )
@@ -235,7 +249,9 @@ class VoicePipeline:
     # Private orchestration steps
     # ------------------------------------------------------------------
 
-    async def _run_dialogue_turn(self, result: TranscriptionResult) -> str:
+    async def _run_dialogue_turn(
+        self, result: TranscriptionResult
+    ) -> Tuple[str, bool, Optional[ConversationState]]:
         """Invoke the dialogue engine with a final transcript and persist state.
 
         Retrieves the current conversation state, executes one graph turn, and
@@ -245,8 +261,10 @@ class VoicePipeline:
             result: A ``FINAL`` ``TranscriptionResult`` from the STT provider.
 
         Returns:
-            The spoken response text produced by the dialogue engine, or an
-            empty string if the session could not be found.
+            A 3-tuple of:
+              - spoken_response: text produced by the dialogue engine (empty on error)
+              - session_ended: True when the dialogue graph returned END_SESSION
+              - final_state: the persisted ConversationState after this turn (or None on error)
 
         Raises:
             VoicePipelineError: If the dialogue graph raises an unhandled exception.
@@ -257,7 +275,7 @@ class VoicePipeline:
                 "Conversation state not found for dialogue turn [Session ID: %s] [Component: VoicePipeline]: State is None",
                 self._session_id,
             )
-            return ""
+            return "", False, None
 
         message = PatientMessage(
             text=result.transcript,
@@ -267,7 +285,7 @@ class VoicePipeline:
         )
 
         try:
-            new_state, intent, _field, spoken_response = self._dialogue.execute_turn(
+            new_state, intent, _field, spoken_response = await self._dialogue.execute_turn(
                 message=message,
                 state=state,
             )
@@ -283,8 +301,9 @@ class VoicePipeline:
                 f"Dialogue engine turn failed [Session ID: {self._session_id}]: {exc}"
             ) from exc
 
+        persisted_state: Optional[ConversationState] = None
         try:
-            self._store.update(new_state)
+            persisted_state = self._store.update(new_state)
         except Exception as exc:
             # State persistence failure is non-fatal for the current response but
             # must be logged loudly because future turns will operate on stale state.
@@ -295,12 +314,13 @@ class VoicePipeline:
                 exc_info=True,
             )
 
+        session_ended = intent == ActionIntent.END_SESSION
         logger.info(
             "Dialogue turn complete [Session ID: %s]. Intent: %s.",
             self._session_id,
             intent,
         )
-        return spoken_response
+        return spoken_response, session_ended, persisted_state
 
     async def _synthesize(self, text: str) -> AsyncIterator[SpeechResponse]:
         """Send assistant text to TTS and stream the resulting audio.

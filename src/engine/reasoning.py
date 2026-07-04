@@ -13,6 +13,7 @@ from ..core.models import (
     MedicalState,
     Medication,
     PatientInfo,
+    PatientMessage,
     Severity,
     Symptom,
     ValidationState,
@@ -158,6 +159,46 @@ def is_stage_complete(stage: DialogueStage, medical_state: MedicalState) -> bool
     if stage == DialogueStage.COMPLETED:
         return True
     return len(get_stage_fields_to_collect(stage, medical_state)) == 0
+
+
+# ---------------------------------------------------------------------------
+# Review-confirmation detection
+# ---------------------------------------------------------------------------
+
+_AFFIRMATIVE_WORDS = {
+    "yes", "yeah", "yep", "yup", "correct", "right", "exactly", "sure",
+    "ok", "okay", "fine", "good", "great", "perfect", "confirmed",
+    "that's right", "thats right", "looks good", "looks correct",
+    "sounds good", "all good", "that is correct", "that is right",
+    "absolutely", "affirmative", "proceed", "done", "finish", "complete",
+    "confirm", "confirmed", "submit",
+}
+
+_NEGATIVE_WORDS = {
+    "no", "nope", "nah", "wrong", "incorrect", "not right", "mistake",
+    "error", "change", "update", "fix", "correct it", "that's wrong",
+    "thats wrong", "not correct",
+}
+
+
+def _detect_review_response(text: str) -> Optional[bool]:
+    """Return True if the text is affirmative, False if negative, None if ambiguous.
+
+    Used when the agent is in REVIEW stage and user_accepted_review was not
+    explicitly set by the caller (i.e. the voice path).
+    """
+    lower = text.strip().lower()
+
+    # Check negative first so "not correct" wins over "correct"
+    for phrase in _NEGATIVE_WORDS:
+        if phrase in lower:
+            return False
+
+    for phrase in _AFFIRMATIVE_WORDS:
+        if phrase in lower:
+            return True
+
+    return None
 
 
 def is_stage_processed(
@@ -317,6 +358,7 @@ def route_turn(
     is_off_topic: bool = False,
     user_accepted_review: Optional[bool] = None,
     explicit_emergency: bool = False,
+    message: Optional[PatientMessage] = None,
 ) -> Tuple[ConversationState, ActionIntent, Optional[str]]:
     """Determines the next dialogue stage and routing action intent based on the conversation state."""
     state_copy = state.model_copy(deep=True)
@@ -391,12 +433,20 @@ def route_turn(
 
     # 6. Review Stage Special Logic
     if dialogue.current_stage == DialogueStage.REVIEW:
-        if user_accepted_review is True:
+        # Resolve user_accepted_review from explicit flag first, then fall back
+        # to the LLM's extraction flag, and finally to the simple keyword heuristic.
+        resolved_accepted: Optional[bool] = user_accepted_review
+        if resolved_accepted is None and extraction_result is not None:
+            resolved_accepted = extraction_result.user_confirmed_review
+        if resolved_accepted is None and message is not None:
+            resolved_accepted = _detect_review_response(message.text)
+
+        if resolved_accepted is True:
             dialogue.current_stage = DialogueStage.COMPLETED
             dialogue.completed = True
             dialogue.current_question = None
             return state_copy, ActionIntent.END_SESSION, None
-        elif user_accepted_review is False:
+        elif resolved_accepted is False:
             dialogue.clarification_count = 0
             return state_copy, ActionIntent.CLARIFY_INPUT, dialogue.current_question
         else:

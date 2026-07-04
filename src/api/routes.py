@@ -54,7 +54,7 @@ def start_session(
     response_model=SendMessageResponse,
     status_code=status.HTTP_200_OK,
 )
-def send_message(
+async def send_message(
     request: SendMessageRequest,
     store: ConversationStore = Depends(get_conversation_store),
     graph: DialogueGraph = Depends(get_dialogue_graph),
@@ -68,7 +68,7 @@ def send_message(
         )
 
     # Execute graph turn orchestration
-    new_state, intent, field, spoken_response = graph.execute_turn(
+    new_state, intent, field, spoken_response = await graph.execute_turn(
         message=request.message,
         state=state,
         user_accepted_review=request.user_accepted_review,

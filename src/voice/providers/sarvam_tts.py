@@ -42,6 +42,13 @@ DEFAULT_LANGUAGE = "en-IN"
 LANGUAGE_MAP = {
     "hi": "hi-IN",
     "en": "en-IN",
+    "kn": "kn-IN",
+    "te": "te-IN",
+    "ta": "ta-IN",
+    "ml": "ml-IN",
+    "mr": "mr-IN",
+    "bn": "bn-IN",
+    "gu": "gu-IN",
 }
 
 

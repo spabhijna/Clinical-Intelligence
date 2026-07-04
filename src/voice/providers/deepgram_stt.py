@@ -56,8 +56,9 @@ class DeepgramSTT(SpeechToText):
     using Deepgram's live streaming API.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, language: str = "en") -> None:
         """Initialize the Deepgram client wrapper."""
+        self._language = language
         if AsyncDeepgramClient is None:
             raise DeepgramSTTError("Deepgram SDK is not installed or failed to import.")
 
@@ -93,19 +94,37 @@ class DeepgramSTT(SpeechToText):
 
         # Fetch settings with fallback defaults
         model = getattr(settings, "DEEPGRAM_MODEL", "nova-2")
+        
+        # Deepgram prefers base language codes for Indic languages
+        if self._language.startswith("hi"):
+            dg_lang = "hi"
+        elif self._language.startswith("kn"):
+            dg_lang = "kn"
+        else:
+            dg_lang = "en-US" if self._language.startswith("en") else self._language
+            
+        # Override to nova-3 for multilingual support, as flux-general-en is English only
+        # nova-3 is required for Kannada (kn).
+        if dg_lang != "en-US":
+            model = "nova-3"
+
         encoding = getattr(settings, "DEEPGRAM_ENCODING", "linear16")
         sample_rate = getattr(settings, "DEEPGRAM_SAMPLE_RATE", 16000)
         eot_threshold = getattr(settings, "DEEPGRAM_EOT_THRESHOLD", 1000)
 
+        connect_kwargs = {
+            "model": model,
+            "encoding": encoding,
+            "sample_rate": sample_rate,
+            "endpointing": str(eot_threshold),
+            "language": dg_lang,
+        }
+        logger.info(f"Connecting to Deepgram with kwargs: {connect_kwargs}")
+
         try:
             # Enter the streaming context manager and store the connection reference
             self._connection = await self._exit_stack.enter_async_context(
-                self._client.listen.v2.connect(
-                    model=model,
-                    encoding=encoding,
-                    sample_rate=sample_rate,
-                    eot_timeout_ms=eot_threshold,
-                )
+                self._client.listen.v1.connect(**connect_kwargs)
             )
 
             # Register connection callback handlers
@@ -117,6 +136,10 @@ class DeepgramSTT(SpeechToText):
             self._listener_task = asyncio.create_task(
                 self._connection.start_listening()
             )
+            
+            # Start keepalive to prevent 10-second timeout when idle
+            self._keepalive_task = asyncio.create_task(self._keepalive_loop())
+
             logger.info("Connection opened [Session ID: %s].", self._session_id)
 
         except DeepgramError as exc:
@@ -188,6 +211,20 @@ class DeepgramSTT(SpeechToText):
                 break
             yield result
 
+    async def _keepalive_loop(self) -> None:
+        """Periodically send KeepAlive to Deepgram to prevent the 10-second idle timeout."""
+        try:
+            while not self._is_closed and self._connection:
+                await asyncio.sleep(3)
+                if not self._is_closed and self._connection:
+                    try:
+                        await self._connection.send_keep_alive()
+                        logger.debug("Sent KeepAlive to Deepgram [Session ID: %s]", self._session_id)
+                    except Exception as e:
+                        logger.warning(f"Error sending Deepgram KeepAlive: {e}")
+        except asyncio.CancelledError:
+            pass
+
     async def close(self) -> None:
         """Close the Deepgram stream and release resources cleanly."""
         if self._is_closed:
@@ -204,6 +241,14 @@ class DeepgramSTT(SpeechToText):
             except asyncio.CancelledError:
                 pass
             self._listener_task = None
+            
+        if hasattr(self, '_keepalive_task') and self._keepalive_task is not None:
+            self._keepalive_task.cancel()
+            try:
+                await self._keepalive_task
+            except asyncio.CancelledError:
+                pass
+            self._keepalive_task = None
 
         # Cleanly shut down the websocket client
         if self._connection is not None:
@@ -246,17 +291,39 @@ class DeepgramSTT(SpeechToText):
             msg = args[0]
 
             if isinstance(msg, dict):
+                logger.info(f"Deepgram raw dict: {msg}")
                 msg_type = msg.get("type")
                 transcript = msg.get("transcript")
                 event = msg.get("event")
                 end_of_turn_confidence = msg.get("end_of_turn_confidence")
             else:
+                logger.info(f"Deepgram raw obj: {msg}")
                 msg_type = getattr(msg, "type", None)
                 transcript = getattr(msg, "transcript", None)
                 event = getattr(msg, "event", None)
                 end_of_turn_confidence = getattr(msg, "end_of_turn_confidence", None)
 
-            if msg_type == MSG_TYPE_TURN_INFO:
+            if msg_type in (MSG_TYPE_TURN_INFO, "Results", "Metadata"):
+                
+                # In V1, transcript is inside channel.alternatives
+                if msg_type == "Results" and not transcript:
+                    try:
+                        # Helper to safely get from either dict or object
+                        def _get(obj, key, default=None):
+                            if isinstance(obj, dict):
+                                return obj.get(key, default)
+                            return getattr(obj, key, default)
+
+                        channel = _get(msg, "channel")
+                        alts = _get(channel, "alternatives") if channel else None
+                        if alts and len(alts) > 0:
+                            transcript = _get(alts[0], "transcript", "")
+                        
+                        is_final = _get(msg, "is_final", False) or _get(msg, "speech_final", False)
+                        event = EVENT_END_OF_TURN if is_final else None
+                    except Exception as e:
+                        logger.error(f"Error extracting V1 transcript: {e}")
+                        
                 if not transcript or not transcript.strip():
                     return
 

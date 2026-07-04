@@ -1,0 +1,130 @@
+/* -------------------------------------------------------
+   Voice Pipeline Debug Client — Minimal Stylesheet
+   ------------------------------------------------------- */
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: monospace;
+  font-size: 14px;
+  background: #f5f5f5;
+  color: #222;
+  padding: 24px;
+  max-width: 800px;
+  margin: 0 auto;
+}
+
+h1 {
+  font-size: 18px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid #ccc;
+  padding-bottom: 8px;
+}
+
+h2 {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #555;
+  margin-bottom: 10px;
+}
+
+section {
+  margin-bottom: 24px;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid #ddd;
+}
+
+/* Status indicator */
+.status {
+  display: inline-block;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: bold;
+  margin-bottom: 10px;
+  border-radius: 2px;
+}
+
+.status.connected    { background: #d4edda; color: #155724; }
+.status.disconnected { background: #f8d7da; color: #721c24; }
+.status.error        { background: #fff3cd; color: #856404; }
+
+/* Buttons */
+button {
+  padding: 6px 14px;
+  font-family: monospace;
+  font-size: 13px;
+  cursor: pointer;
+  border: 1px solid #999;
+  background: #eee;
+  margin-right: 8px;
+  margin-top: 4px;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+button:not(:disabled):hover {
+  background: #ddd;
+}
+
+/* Panels */
+.panel {
+  background: #fafafa;
+  border: 1px solid #ddd;
+  padding: 10px;
+  min-height: 48px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.log-panel {
+  height: 220px;
+  overflow-y: auto;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.log-entry {
+  padding: 1px 0;
+}
+
+.log-entry.info  { color: #222; }
+.log-entry.warn  { color: #856404; }
+.log-entry.error { color: #721c24; }
+
+#btn-clear-log {
+  margin-top: 8px;
+}
+
+/* Summary Table */
+.summary-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.summary-table th, .summary-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid #ddd;
+  text-align: left;
+}
+
+.summary-table th {
+  width: 30%;
+  color: #555;
+  font-weight: bold;
+  vertical-align: top;
+}
+
+.summary-table tr:last-child th,
+.summary-table tr:last-child td {
+  border-bottom: none;
+}

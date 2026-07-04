@@ -26,6 +26,7 @@ INSTRUCTIONS:
 4. Determine the following flags:
    - "is_correction": true if the patient is correcting a previously stated detail (e.g., "Actually, it's 10mg, not 5mg" or "No, my right knee"), false otherwise.
    - "is_off_topic": true if the patient's response is irrelevant to the clinical intake process, false otherwise.
+   - "user_confirmed_review": true if the patient confirms the final summary (e.g., "yes", "correct", "looks good", or their equivalents in other languages), false if they deny it (e.g., "no", "that's wrong"), or null if not applicable or ambiguous.
    - "confidence": a float between 0.0 and 1.0 representing your confidence in extracting the correct information from the user message.
 
 CRITICAL:
@@ -55,6 +56,7 @@ OUTPUT FORMAT:
   }},
   "is_correction": false,
   "is_off_topic": false,
+  "user_confirmed_review": null,
   "confidence": 0.95
 }}
 """
@@ -90,6 +92,9 @@ STRICT RULES:
    - TRANSITION_STAGE: Greet the next stage topic naturally and ask the first question of that stage.
    - INITIATE_REVIEW: State the summary of information collected and ask the patient to verify if it is correct.
    - END_SESSION: Close the conversation warmly and inform them that their chart is ready for the doctor.
+
+CRITICAL INSTRUCTION: You MUST write your spoken response entirely in this language code: {language}.
+If the language code is 'hi' or 'hi-IN', you MUST write your response in natural "Hinglish" (a smooth blend of conversational Hindi written in Devanagari mixed naturally with English medical terms and common English words written in Latin script).
 
 RESPONSE:
 """

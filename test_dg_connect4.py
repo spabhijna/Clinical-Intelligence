@@ -1,0 +1,20 @@
+import asyncio
+from deepgram import AsyncDeepgramClient
+from src.core.config import settings
+
+async def main():
+    client = AsyncDeepgramClient(api_key=settings.DEEPGRAM_API_KEY)
+    
+    print("Testing v1 with request_options (language=hi)...")
+    try:
+        async with client.listen.v1.connect(
+            model="nova-2",
+            encoding="linear16",
+            sample_rate=16000,
+            request_options={"additional_query_parameters": {"language": "hi"}}
+        ) as c:
+            print("Connected v1 with request_options!")
+    except Exception as e:
+        print("Failed v1 request_options:", type(e), e)
+        
+asyncio.run(main())

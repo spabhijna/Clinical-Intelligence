@@ -21,7 +21,7 @@ class ResponseGenerator(Protocol):
     from DialogueGraph orchestration.
     """
 
-    def generate(
+    async def generate(
         self,
         state: ConversationState,
         intent: ActionIntent,
@@ -64,7 +64,7 @@ class DialogueGraph:
         self.response_generator = response_generator
         self.confidence_threshold = confidence_threshold
 
-    def execute_turn(
+    async def execute_turn(
         self,
         message: PatientMessage,
         state: ConversationState,
@@ -83,7 +83,7 @@ class DialogueGraph:
             A tuple of (Updated ConversationState, ActionIntent, next field_to_collect, spoken response text).
         """
         # Node 1: Extraction
-        extraction_result = self._node_extraction(message, state)
+        extraction_result = await self._node_extraction(message, state)
 
         # Node 2: Update MedicalState
         state_updated = self._node_state_update(state, extraction_result)
@@ -97,21 +97,22 @@ class DialogueGraph:
             extraction_result=extraction_result,
             user_accepted_review=user_accepted_review,
             explicit_emergency=explicit_emergency,
+            message=message,
         )
 
         # Node 5: Response Generation
-        spoken_response, final_state = self._node_response_generation(
-            state_reasoned, intent, field
+        spoken_response, final_state = await self._node_response_generation(
+            state_reasoned, intent, field, message
         )
 
         return final_state, intent, field, spoken_response
 
-    def _node_extraction(
+    async def _node_extraction(
         self, message: PatientMessage, state: ConversationState
     ) -> ExtractionResult:
         """Node for extracting clinical updates from PatientMessage."""
         try:
-            return self.extraction_engine.extract(message, state)
+            return await self.extraction_engine.extract(message, state)
         except Exception as exc:
             logger.error(
                 "Extraction failed: %s. Using fallback empty result.",
@@ -160,6 +161,7 @@ class DialogueGraph:
         extraction_result: ExtractionResult,
         user_accepted_review: Optional[bool] = None,
         explicit_emergency: bool = False,
+        message: Optional[PatientMessage] = None,
     ) -> Tuple[ConversationState, ActionIntent, Optional[str]]:
         """Node for resolving routing and stage transitions."""
         return route_turn(
@@ -170,13 +172,18 @@ class DialogueGraph:
             is_off_topic=extraction_result.is_off_topic,
             user_accepted_review=user_accepted_review,
             explicit_emergency=explicit_emergency,
+            message=message,
         )
 
-    def _node_response_generation(
+    async def _node_response_generation(
         self,
         state: ConversationState,
         intent: ActionIntent,
         field_to_collect: Optional[str],
+        message: Optional[PatientMessage] = None,
     ) -> Tuple[str, ConversationState]:
         """Node for formulating conversational responses based on reasoning output."""
-        return self.response_generator.generate(state, intent, field_to_collect)
+        language = message.language if message else "en"
+        return await self.response_generator.generate(
+            state, intent, field_to_collect, language=language
+        )

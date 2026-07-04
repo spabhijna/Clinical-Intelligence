@@ -124,6 +124,7 @@ class _LLMJsonResponse(BaseModel):
     extracted_data: _ExtractedData
     is_correction: bool = False
     is_off_topic: bool = False
+    user_confirmed_review: Optional[bool] = None
     confidence: float = Field(default=1.0, ge=0.0, le=1.0)
 
 
@@ -173,6 +174,10 @@ class ExtractionResult(BaseModel):
     is_off_topic: bool = Field(
         default=False,
         description="True if the patient's message was irrelevant to the intake.",
+    )
+    user_confirmed_review: Optional[bool] = Field(
+        default=None,
+        description="If the conversation is in the REVIEW stage, this is true if the patient confirmed the summary, false if they denied it, or null if ambiguous.",
     )
     confidence: float = Field(
         default=1.0,
@@ -515,5 +520,6 @@ class ExtractionEngine:
             lifestyle=lifestyle,
             is_correction=parsed.is_correction,
             is_off_topic=parsed.is_off_topic,
+            user_confirmed_review=parsed.user_confirmed_review,
             confidence=parsed.confidence,
         )
