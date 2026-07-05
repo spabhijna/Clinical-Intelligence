@@ -55,10 +55,12 @@ const summarySec    = document.getElementById("summary-section");
 const languageSelect = document.getElementById("language-select");
 
 // Initialize dropdown from URL if provided
-const urlParams = new URLSearchParams(window.location.search);
-const initialLang = urlParams.get('language');
-if (initialLang && languageSelect) {
-  languageSelect.value = initialLang;
+const params = new URLSearchParams(window.location.search);
+let langParam = params.get('language');
+if (langParam && languageSelect) {
+  if (langParam === 'kn') langParam = 'kn-IN';
+  if (langParam === 'hi') langParam = 'hi-IN';
+  languageSelect.value = langParam;
 }
 
 // ─── Logging ──────────────────────────────────────────────────────────────────

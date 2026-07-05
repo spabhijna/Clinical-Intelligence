@@ -20,4 +20,6 @@ async def voice_stream(
     Accepts the client connection and delegates all network loop, session
     lifecycle, and pipeline processing to the injected WebSocketManager.
     """
+    if not language:
+        language = "en"
     await manager.handle(websocket, language=language)
