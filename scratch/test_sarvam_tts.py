@@ -1,3 +1,7 @@
+import sys
+import os
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
 import asyncio
 from src.core.config import settings
 from src.voice.providers.sarvam_tts import SarvamTTS
