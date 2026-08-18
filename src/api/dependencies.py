@@ -35,7 +35,7 @@ def get_dialogue_graph() -> DialogueGraph:
     """
     global _dialogue_graph
     if _dialogue_graph is None:
-        from ..core.config import settings
+        from ..core.config import settings # import settings instance created at the config
         from ..engine.generation import GenerationEngine
         from ..llm.factory import LLMFactory
 

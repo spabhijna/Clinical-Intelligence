@@ -218,7 +218,13 @@ class DeepgramSTT(SpeechToText):
                 await asyncio.sleep(3)
                 if not self._is_closed and self._connection:
                     try:
-                        await self._connection.send_keep_alive()
+                        if hasattr(self._connection, "keep_alive"):
+                            await self._connection.keep_alive()
+                        elif hasattr(self._connection, "send_keep_alive"):
+                            await self._connection.send_keep_alive()
+                        else:
+                            import json
+                            await self._connection.send(json.dumps({"type": "KeepAlive"}))
                         logger.debug("Sent KeepAlive to Deepgram [Session ID: %s]", self._session_id)
                     except Exception as e:
                         logger.warning(f"Error sending Deepgram KeepAlive: {e}")

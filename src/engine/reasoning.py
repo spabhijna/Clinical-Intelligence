@@ -1,7 +1,7 @@
 from enum import Enum
 from typing import List, Optional, Tuple
 
-from ..core.models import (
+from src.core.models import (
     Allergy,
     ChiefComplaint,
     ConversationState,
@@ -67,6 +67,8 @@ def validate_medical_state(medical_state: MedicalState) -> ValidationState:
     # 1. Check missing required fields
     if not medical_state.patient_info or not medical_state.patient_info.name:
         missing_fields.append("patient_info.name")
+    if not medical_state.patient_info or medical_state.patient_info.age is None:
+        missing_fields.append("patient_info.age")
     if not medical_state.patient_info or not medical_state.patient_info.gender:
         missing_fields.append("patient_info.gender")
     if not medical_state.chief_complaint or not medical_state.chief_complaint.complaint:
@@ -166,18 +168,28 @@ def is_stage_complete(stage: DialogueStage, medical_state: MedicalState) -> bool
 # ---------------------------------------------------------------------------
 
 _AFFIRMATIVE_WORDS = {
-    "yes", "yeah", "yep", "yup", "correct", "right", "exactly", "sure",
+    # English
+    "yes", "yeah", "yep", "yup", "sure", "correct", "right", "true",
     "ok", "okay", "fine", "good", "great", "perfect", "confirmed",
     "that's right", "thats right", "looks good", "looks correct",
     "sounds good", "all good", "that is correct", "that is right",
     "absolutely", "affirmative", "proceed", "done", "finish", "complete",
     "confirm", "confirmed", "submit",
+    # Kannada
+    "ಹೌದು", "ಸರಿ", "ಓಕೆ", "ಆಗಲಿ", "haudu", "sari", "aagali", "ok",
+    # Hindi / Hinglish
+    "हां", "हाँ", "सही", "जी", "हाँजी", "haan", "sahi", "ji", "haanji"
 }
 
 _NEGATIVE_WORDS = {
+    # English
     "no", "nope", "nah", "wrong", "incorrect", "not right", "mistake",
     "error", "change", "update", "fix", "correct it", "that's wrong",
     "thats wrong", "not correct",
+    # Kannada
+    "ಇಲ್ಲ", "ತಪ್ಪು", "ಬೇಡ", "illa", "tappu", "beda",
+    # Hindi / Hinglish
+    "नहीं", "ना", "गलत", "nahi", "na", "galat"
 }
 
 
@@ -431,14 +443,25 @@ def route_turn(
     if contradiction:
         return state_copy, ActionIntent.CLARIFY_CONTRADICTION, dialogue.current_question
 
-    # 6. Review Stage Special Logic
+    # 6. Safety and Correction Routing (Highest Priority)
+    if is_correction:
+        if dialogue.current_stage == DialogueStage.REVIEW:
+             # Force it out of REVIEW so that if a required field became missing, it re-routes.
+             # If nothing is missing, it will naturally fall back to REVIEW.
+             dialogue.current_stage = DialogueStage.GREETING
+             dialogue.current_question = None
+        return state_copy, ActionIntent.ACKNOWLEDGE_UPDATE, dialogue.current_question
+    elif validation.red_flags:
+        return state_copy, ActionIntent.INFORM_SAFEGUARD, dialogue.current_question
+
+    # 7. Review Stage Special Logic
     if dialogue.current_stage == DialogueStage.REVIEW:
         # Resolve user_accepted_review from explicit flag first, then fall back
         # to the LLM's extraction flag, and finally to the simple keyword heuristic.
         resolved_accepted: Optional[bool] = user_accepted_review
         if resolved_accepted is None and extraction_result is not None:
             resolved_accepted = extraction_result.user_confirmed_review
-        if resolved_accepted is None and message is not None:
+        if resolved_accepted is None and message is not None and message.text.strip():
             resolved_accepted = _detect_review_response(message.text)
 
         if resolved_accepted is True:
@@ -450,9 +473,10 @@ def route_turn(
             dialogue.clarification_count = 0
             return state_copy, ActionIntent.CLARIFY_INPUT, dialogue.current_question
         else:
+            # If we couldn't determine their response, just repeat the review prompt.
             return state_copy, ActionIntent.INITIATE_REVIEW, dialogue.current_question
 
-    # 7. Standard Stage Routing
+    # 8. Standard Stage Routing
     next_stage = find_next_incomplete_stage(dialogue.current_stage, dialogue, medical)
 
     if next_stage != dialogue.current_stage:
@@ -465,22 +489,13 @@ def route_turn(
 
     if next_stage == DialogueStage.REVIEW:
         dialogue.current_question = "review"
-
-    if next_stage == DialogueStage.COMPLETED:
+        return state_copy, ActionIntent.INITIATE_REVIEW, dialogue.current_question
+    elif next_stage == DialogueStage.COMPLETED:
         dialogue.completed = True
         dialogue.current_question = None
-
-    # Choose returning ActionIntent
-    if is_correction:
-        return state_copy, ActionIntent.ACKNOWLEDGE_UPDATE, dialogue.current_question
-    elif validation.red_flags:
-        return state_copy, ActionIntent.INFORM_SAFEGUARD, dialogue.current_question
+        return state_copy, ActionIntent.END_SESSION, None
     else:
-        if next_stage == DialogueStage.REVIEW:
-            return state_copy, ActionIntent.INITIATE_REVIEW, dialogue.current_question
-        elif next_stage == DialogueStage.COMPLETED:
-            return state_copy, ActionIntent.END_SESSION, None
-        elif next_stage != state.dialogue_state.current_stage:
+        if next_stage != state.dialogue_state.current_stage:
             return state_copy, ActionIntent.TRANSITION_STAGE, dialogue.current_question
         else:
             return state_copy, ActionIntent.ASK_MISSING_FIELD, dialogue.current_question
